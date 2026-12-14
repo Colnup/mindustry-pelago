@@ -11,7 +11,8 @@ It has two parts:
 
 This mod exists because i cannot be bothered to install a separate mindustry install when i want to play Archipelago. A simple steam install + mod is easier imo.
 
-> [!IMPORTANT] THIS MOD'S FEATURE ARE MOSLY REPRODUCED FROM ACTUAL HUMAN WORK HERE: https://github.com/JohnMahglass/Mindustry-Archipelago-Randomizer
+> [!IMPORTANT]
+> THIS MOD'S FEATURE ARE MOSLY REPRODUCED FROM ACTUAL HUMAN WORK HERE: https://github.com/JohnMahglass/Mindustry-Archipelago-Randomizer
 
 You might guess from the line above, this whole repo was made using AI. This is a shameless reproduction and you should trust the original author's a lot more than me.
 I do not want to spark drama with the AP community. This is for my friends and my personal use. I made it public in case anyone values how it's done (for reference for another clanker?). 
