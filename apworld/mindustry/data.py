@@ -23,8 +23,13 @@ def planet_key(planet: str, name: str) -> str:
     return name if planet == "serpulo" else f"{planet}:{name}"
 
 
-ITEM_BY_CONTENT: Dict[str, Dict[str, Any]] = {item["node"]: item for item in ITEMS if item["kind"] != "filler"}
+UNLOCK_KINDS = ("block", "unit", "sector")
+ITEM_BY_CONTENT: Dict[str, Dict[str, Any]] = {item["node"]: item for item in ITEMS if item["kind"] in UNLOCK_KINDS}
 FILLER_ITEMS: List[Dict[str, Any]] = [item for item in ITEMS if item["kind"] == "filler"]
+"""Resource shipments."""
+PROGRESSIVE_ITEMS: List[Dict[str, Any]] = [item for item in ITEMS if item["kind"] == "progressive"]
+EFFECT_ITEMS: Dict[str, Dict[str, Any]] = {item["content"]: item for item in ITEMS if item["kind"] == "effect"}
+"""Nothing, buffs and traps, by effect."""
 STARTING_ITEM_NAMES: Dict[str, List[str]] = {
     planet: [ITEM_BY_CONTENT[planet_key(planet, content)]["name"] for content in contents]
     for planet, contents in GAME_DATA["starting_content"].items()

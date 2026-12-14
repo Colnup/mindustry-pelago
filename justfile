@@ -4,7 +4,7 @@
 #                        connected to it, and stop the server when the game closes
 #   just play erekir     same, with one of the other player files (testing/players-<name>/)
 #
-# The game runs with its own data folder (testing/data), never your normal saves.
+# The game runs with its own data folder (testing/run/saves), never your normal saves.
 # Environment overrides: MINDUSTRY_STEAM_DIR, MINDUSTRY_JAR (e.g. a non-Steam Mindustry.jar), ARCHIPELAGO_DIR,
 # AP_PORT, MINDUSTRY_JVM_ARGS (extra JVM arguments for the game).
 
@@ -20,8 +20,10 @@ port := env_var_or_default("AP_PORT", "38281")
 steam_app_id := "1127400"
 
 testing := root / "testing"
-data_dir := testing / "data"
 run_dir := testing / "run"
+# The Steam build ignores MINDUSTRY_DATA_DIR once steam_appid.txt is in its working directory and uses ./saves there;
+# the non-Steam jar is pointed at the same folder through MINDUSTRY_DATA_DIR.
+data_dir := run_dir / "saves"
 output_dir := testing / "output"
 
 # List the recipes
@@ -85,7 +87,9 @@ serve:
 launch slot="": mod
     #!/usr/bin/env bash
     set -euo pipefail
-    mkdir -p "{{data_dir}}/mods" "{{run_dir}}"
+    mkdir -p "{{data_dir}}/mods"
+    # only the fresh build: an older copy (jar or zip) next to it would load as the same mod
+    rm -f "{{data_dir}}"/mods/archipelago-mindustry.*
     cp "{{root}}/mod/build/archipelago-mindustry.jar" "{{data_dir}}/mods/"
     # The Steam build restarts itself through Steam (with the normal saves folder) unless it finds
     # steam_appid.txt in its working directory; with it, the game runs here with our data folder.
@@ -120,7 +124,7 @@ play set="": (generate set) mod
 
 # Forget the test game's data (unlocks, saves, settings) so the next launch starts fresh
 reset:
-    rm -rf "{{data_dir}}" "{{run_dir}}" "{{output_dir}}" "{{testing}}/server.log"
+    rm -rf "{{run_dir}}" "{{testing}}/data" "{{output_dir}}" "{{testing}}/server.log"
 
 # Run the apworld tests in an Archipelago source checkout
 test archipelago_source:

@@ -19,7 +19,7 @@ resources its map's landing loadout asks for. Sector captures add the map's visi
 Zero's copper walls and scatter, The Onset's breach and stell...). Serpulo production uses hand-written recipes;
 Erekir production comes straight from the dumped block data.
 """
-from typing import Dict, FrozenSet, Iterable, List, Set
+from typing import Dict, FrozenSet, Iterable, List, Set, Tuple
 
 from .data import (EREKIR, FIRST_SECTOR, ITEM_BY_CONTENT, MAP_OBJECTIVES, NODE_BY_NAME, NODES, SECTOR_RESOURCES,
                    STARTING_ITEM_NAMES, planet_key)
@@ -345,13 +345,14 @@ def _capture_atoms(sector: str) -> FrozenSet[str]:
 CAPTURE_ATOMS: Dict[str, FrozenSet[str]] = {sector: _capture_atoms(sector) for sector in ALL_SECTORS}
 
 
-def _node_atoms() -> Dict[str, FrozenSet[str]]:
+def _node_atoms(sector_checks: bool = True) -> Dict[str, FrozenSet[str]]:
     """Requirements of each check in the Archipelago research trees, including all of its parents.
 
     In game a check can be researched once its parent check is done, its research cost can be paid
     from the cores of the planet's sectors, and every objective the game lists for the original node is met.
     Objectives on content the game always treats as unlocked are met from the start.
-    Sector checks also need that sector captured.
+    Sector checks also need that sector captured, unless sectors are not checks (sector_checks False): then
+    researching a sector's entry unlocks the sector, as in the normal game.
     """
     result: Dict[str, FrozenSet[str]] = {}
     for node in NODES:
@@ -375,21 +376,114 @@ def _node_atoms() -> Dict[str, FrozenSet[str]]:
                 atoms.add(_atom(target))
             else:
                 raise ValueError(f"Unknown objective {objective} on {node['key']}")
-        if node["type"] == "sector":
+        if node["type"] == "sector" and sector_checks:
             atoms.add(captured_event(node["key"]))
         result[node["key"]] = frozenset(atoms)
     return result
 
 
 NODE_ATOMS: Dict[str, FrozenSet[str]] = _node_atoms()
+NODE_ATOMS_VANILLA_SECTORS: Dict[str, FrozenSet[str]] = _node_atoms(sector_checks=False)
+"""Requirements of each tree entry when sectors are not checks (sectors_as_locations off)."""
+
+
+def sector_unlocked_event(sector: str) -> str:
+    return f"{NODE_BY_NAME[sector]['display']} Unlocked"
+
+
+SECTOR_UNLOCK_ATOMS: Dict[str, FrozenSet[str]] = {
+    sector: NODE_ATOMS_VANILLA_SECTORS[sector] for sector in ALL_SECTORS
+    if NODE_BY_NAME[sector]["name"] != FIRST_SECTOR[NODE_BY_NAME[sector]["planet"]]
+}
+"""Without sector items, a sector is unlocked by researching its tree entry: these are that entry's requirements.
+Rules swap each sector item for the "<Sector> Unlocked" event."""
+
+# ---------------------------------------------------------------------------------------------------------------
+# Military level (military_level_tracking): turrets, walls, support blocks and units are worth points once they
+# can be built and run, and the harder sectors need a minimum score. Points and thresholds follow the original
+# Mindustry Archipelago randomizer.
+
+MILITARY_POINTS: Dict[str, Dict[str, int]] = {
+    "serpulo": {
+        "hail": 1, "arc": 1, "scorch": 1, "parallax": 1, "wave": 1, "lancer": 3, "salvo": 3, "swarmer": 5,
+        "ripple": 4, "tsunami": 4, "fuse": 4, "meltdown": 10, "foreshadow": 10, "cyclone": 4, "spectre": 10,
+        "segment": 10, "mender": 2, "mend-projector": 3, "shock-mine": 2,
+    },
+    "erekir_defense": {
+        "diffuse": 1, "sublimate": 2, "disperse": 3, "afflict": 4, "scathe": 4, "titan": 4, "malign": 8, "lustre": 8,
+        "smite": 10, "tungsten-wall": 1, "reinforced-surge-wall": 3, "carbide-wall": 5, "shielded-wall": 10,
+        "regen-projector": 3, "build-tower": 4, "shockwave-tower": 8,
+    },
+    "erekir_units": {
+        "elude": 1, "avert": 2, "obviate": 3, "quell": 4, "disrupt": 5, "merui": 1, "cleroi": 2, "anthicus": 3,
+        "tecta": 4, "collaris": 5, "locus": 2, "precept": 3, "vanquish": 4, "conquer": 5,
+    },
+}
+_MILITARY_PLANET = {"serpulo": "serpulo", "erekir_defense": "erekir", "erekir_units": "erekir"}
+
+MILITARY_SECTOR_SCORES: Dict[str, Dict[str, int]] = {
+    "ruinousShores": {"serpulo": 5},
+    "windsweptIslands": {"serpulo": 6},
+    "tarFields": {"serpulo": 10},
+    "impact0078": {"serpulo": 12},
+    "desolateRift": {"serpulo": 30},
+    "planetaryTerminal": {"serpulo": 55},
+    "extractionOutpost": {"serpulo": 10},
+    "saltFlats": {"serpulo": 10},
+    "coastline": {"serpulo": 10},
+    "navalFortress": {"serpulo": 30},
+    "overgrowth": {"serpulo": 10},
+    "biomassFacility": {"serpulo": 6},
+    "stainedMountains": {"serpulo": 7},
+    "fungalPass": {"serpulo": 8},
+    "nuclearComplex": {"serpulo": 12},
+    "erekir:ravine": {"erekir_defense": 3},
+    "erekir:caldera-erekir": {"erekir_defense": 3, "erekir_units": 4},
+    "erekir:stronghold": {"erekir_defense": 6, "erekir_units": 8},
+    "erekir:crevice": {"erekir_defense": 10, "erekir_units": 8},
+    "erekir:siege": {"erekir_defense": 10, "erekir_units": 15},
+    "erekir:crossroads": {"erekir_defense": 15, "erekir_units": 20},
+    "erekir:karst": {"erekir_defense": 40, "erekir_units": 25},
+    "erekir:origin": {"erekir_defense": 50, "erekir_units": 35},
+}
+
+
+def _usable_atoms(content: str) -> FrozenSet[str]:
+    """Building (and running) a block or producing a unit, with the resources it is built from."""
+    node = NODE_BY_NAME[content]
+    atoms = set(build_atoms(content))
+    if node["type"] == "block":
+        for item, _amount in node.get("build", []):
+            atoms.add(resource_event(planet_key(node["planet"], item)))
+    return frozenset(atoms)
+
+
+MILITARY_ATOMS: Dict[str, List[Tuple[int, FrozenSet[str]]]] = {
+    pool: [(points, _usable_atoms(planet_key(_MILITARY_PLANET[pool], name))) for name, points in table.items()]
+    for pool, table in MILITARY_POINTS.items()
+}
+"""Per score pool: (points, what it takes to use that block or unit)."""
+
+# ---------------------------------------------------------------------------------------------------------------
+# Goals
+
+PLANET_ITEM_RESOURCES: Dict[str, List[str]] = {
+    planet: planet_nodes(planet, ("item",)) for planet in ("serpulo", "erekir")
+}
+"""The resources (not liquids) of each planet's tree: what the resources goal asks for."""
+PLANET_SECTORS: Dict[str, List[str]] = {"serpulo": SECTORS, "erekir": EREKIR_SECTORS}
 
 
 def progression_item_names() -> Set[str]:
     """Every real item any rule checks for."""
     real_items = {item["name"] for item in ITEM_BY_CONTENT.values()}
     referenced: Set[str] = set()
-    for atoms in list(NODE_ATOMS.values()) + list(CAPTURE_ATOMS.values()):
+    for atoms in (list(NODE_ATOMS.values()) + list(NODE_ATOMS_VANILLA_SECTORS.values()) +
+                  list(CAPTURE_ATOMS.values())):
         referenced |= atoms
+    for entries in MILITARY_ATOMS.values():
+        for _points, atoms in entries:
+            referenced |= atoms
     for options in list(RESOURCE_ALTERNATIVES.values()) + list(POWER_ALTERNATIVES.values()):
         for atoms in options:
             referenced |= atoms

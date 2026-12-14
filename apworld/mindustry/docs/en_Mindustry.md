@@ -9,28 +9,79 @@ sectors themselves are items that arrive from the multiworld. Planets outside th
 
 ## What is the goal of Mindustry when randomized?
 
-Capture the goal sector of each planet in the campaign: `goal` for Serpulo (Nuclear Production Complex by default)
-and `erekir_goal` for Erekir (Stronghold by default). With both planets, both sectors must be captured.
+It depends on `goal_type`, and applies to each planet in the campaign (with both planets, both must be won):
+- `goal_sector` (default): capture the goal sector: `goal` for Serpulo (Nuclear Production Complex by default) and
+  `erekir_goal` for Erekir (Stronghold by default).
+- `resources`: hold `amount_of_resources_required` of every resource of the planet's tree, counted over the cores of
+  all its sectors (as research counts them). Erekir cores keep sand and other resources they would normally burn.
+- `conquest`: capture every sector of the planet's tree.
+
+If you met your goal while offline, connect and use Settings > Archipelago > Verify victory.
 
 ## What items and locations get shuffled?
 
 Locations, for each planet in the campaign:
 - **Research** every block and unit of the planet's tech tree.
-- **Capture** every campaign sector of the planet, the first one (Ground Zero, The Onset) included.
-- **Produce** every resource and liquid of the tree for the first time. Resources found on both planets have an
-  Erekir version of the location, such as "Produce Graphite (Erekir)".
+- **Capture** every campaign sector of the planet, the first one (Ground Zero, The Onset) included
+  (`sectors_as_locations`, on by default).
+- **Produce** every resource and liquid of the tree for the first time (`resources_as_locations`, on by default).
+  Resources found on both planets have an Erekir version of the location, such as "Produce Graphite (Erekir)".
 
 Items:
 - Every block and unit in the planet's tech tree. Serpulo starts with Conveyor, Mechanical Drill and Duo; Erekir
   starts with Duct, Plasma Bore, Turbine Condenser and Beam Node.
-- Every campaign sector except the first one. You can only launch to a sector once you have its item, and, as in
-  the normal game, once the first sector of the planet is captured. Ground Zero's tutorial holds back its waves
+- Progressive items stand in for whole lines: each copy unlocks the next tier. Unit lines are always progressive
+  (Serpulo: Ground Units, Support Mechs, Insectoids, Air Units, Support Air Units, Naval Units, Support Naval Units
+  and Reconstructors; Erekir: Tanks, Ships and Mechs). Drills, generators and pumps become progressive with
+  `progressive_drills`, `progressive_generators` and `progressive_pumps`.
+- Every campaign sector except the first one, while `sectors_as_locations` is on. You can only launch to a sector
+  once you have its item, and, as in the normal game, once the first sector of the planet is captured. With
+  `sectors_as_locations` off, sectors are not items: researching a sector's entry unlocks it as in the normal game. Ground Zero's tutorial holds back its waves
   until you build Copper Walls and a Scatter, so those two items are needed before anything else opens up; The
   Onset similarly asks for a Breach, a Stell and Beryllium Walls.
 - Resource shipments as filler, delivered to the core of the sector you are playing. Each one waits for a sector
   of a planet that uses that resource (beryllium for Erekir, copper for Serpulo; graphite works on either).
 
+- Filler can also be Construction Speed Buffs (+10% build speed each), Research Discount Buffs (-5% research cost
+  each, up to 99%), and traps when you turn them on: Factory Malfunction (about one building in 95 explodes, never
+  a core) and Launch Wave (Serpulo: the next wave comes at once). `trap_percentage` sets the share of traps. With
+  `shipments` and every buff off, the filler is Nothing.
+
 Resources the game counts as known from the start (copper, sand and water) send their Produce checks right away.
+
+On Erekir, a fabricator, refabricator or assembler only unlocks once one of the units it makes has arrived too.
+
+## Other options
+
+- `logistic_distribution`: where the basic logistics (junction, router, bridges, conduits, power node; ducts and
+  reinforced conduits on Erekir) go: anywhere, early in any world (default), early in your world, or in your
+  starting inventory. `make_early_roadblocks_local` places a few early needs (graphite press, silicon smelter,
+  combustion generator; impact drill, reinforced conduit, ship fabricator and the first ship) early in your world.
+- `military_level_tracking` (on by default): logic expects enough turrets, walls and units before the harder sectors.
+- `tutorial_skip`: start with what the first sector's tutorial needs, and launch once per planet to any sector you
+  have without a captured sector (Archipelago window, from the main menu).
+- `disable_invasions`, `faster_production`, `faster_unit_production` (also for the enemy) and `faster_conveyor`
+  change the game while Archipelago mode is on; leaving Archipelago mode puts everything back.
+- `randomize_core_units_weapon`: Alpha, Beta and Gamma carry another unit's weapons; Evoke, Incite and Emanate get
+  another unit's ability and can be hit. The picks are fixed for the run (`/options` in the Archipelago window lists
+  them).
+
+## Death Link
+
+With `death_link` on, `death_link_mode` picks what is shared:
+- `unit`: your core unit dying sends a death; a received one destroys your core unit.
+- `core`: losing a sector sends a death; a received one destroys your cores.
+- `core_russian_roulette`: like `core`, but a received death only destroys your cores with a chance of one in the
+  chambers left (`core_russian_roulette_chambers`, 6 by default); each miss removes a chamber.
+
+Settings > Archipelago can turn Death Link off for you whatever the multiworld says, and spare sectors you captured
+before.
+
+## Client commands
+
+Type them in the Archipelago window's chat field: `/connect host:port slot [password]`, `/disconnect`, `/status`,
+`/options`, `/buffs`, `/clear` and `/help`. Messages starting with `!` go to the server (`!hint`, `!help`...).
+Settings > Archipelago can hide player chat, or show only the item messages that involve you.
 
 ## Energy Link
 

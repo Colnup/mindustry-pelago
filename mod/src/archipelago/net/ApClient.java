@@ -45,6 +45,15 @@ public class ApClient{
         void onCheckedLocations(LongSeq checked);
         /** A message for the log, with Mindustry color markup. */
         void onMessage(String markup, boolean concernsUs);
+        /**
+         * A message with its PrintJSON type (Chat, ItemSend, Hint...). involvesUs: an item message where this slot sends
+         * or receives the item. Defaults to {@link #onMessage(String, boolean)}.
+         */
+        default void onMessage(String markup, boolean concernsUs, String type, boolean involvesUs){
+            onMessage(markup, concernsUs);
+        }
+        /** A Bounced packet (Death Link and other tagged bounces). */
+        default void onBounced(Jval packet){}
         /** Answer to {@link #scout}: what item sits at each location. player is the item's receiver. */
         default void onLocationInfo(List<NetItem> items){}
         /** A data storage value changed (SetReply) or was read (Retrieved). The whole packet is passed. */
@@ -64,6 +73,7 @@ public class ApClient{
     private volatile int generation;
 
     private String slotName = "", password = "", uuid = "";
+    private final Seq<String> tags = new Seq<>();
     private String seedName = "";
     private int team = -1, slot = -1;
     private final IntMap<String> playerAliases = new IntMap<>();
@@ -86,6 +96,37 @@ public class ApClient{
 
     public int slot(){
         return slot;
+    }
+
+    public String slotName(){
+        return slotName;
+    }
+
+    /** Set the client tags (e.g. DeathLink); sent at login, and right away while connected. */
+    public void setTags(Seq<String> newTags){
+        if(newTags.equals(tags)) return;
+        tags.set(newTags);
+        if(status == Status.connected){
+            Jval update = packet("ConnectUpdate");
+            update.put("tags", tagArray());
+            send(update);
+        }
+    }
+
+    private Jval tagArray(){
+        Jval array = Jval.newArray();
+        for(String tag : tags) array.add(Jval.valueOf(tag));
+        return array;
+    }
+
+    /** Send a Bounce to every client with one of these tags. */
+    public void bounce(Seq<String> bounceTags, Jval data){
+        Jval packet = packet("Bounce");
+        Jval array = Jval.newArray();
+        for(String tag : bounceTags) array.add(Jval.valueOf(tag));
+        packet.put("tags", array);
+        packet.put("data", data);
+        send(packet);
     }
 
     /** Connects and logs in. address: host, host:port, ws://host:port or wss://host:port. */
@@ -290,7 +331,7 @@ public class ApClient{
                 version.put("class", "Version");
                 connect.put("version", version);
                 connect.put("items_handling", ITEMS_HANDLING);
-                connect.put("tags", Jval.newArray());
+                connect.put("tags", tagArray());
                 connect.put("slot_data", true);
                 send(connect);
             }
@@ -344,7 +385,8 @@ public class ApClient{
                 if(data == null) return;
                 boolean concerns = packet.getInt("receiving", -1) == slot ||
                     (packet.get("item") != null && packet.get("item").getInt("player", -1) == slot);
-                listener.onMessage(render(data), concerns);
+                //for item messages, "item".player is the sender and "receiving" the receiver
+                listener.onMessage(render(data), concerns, packet.getString("type", ""), concerns);
             }
             case "LocationInfo" -> {
                 List<NetItem> items = new ArrayList<>();
@@ -356,6 +398,7 @@ public class ApClient{
                 }
                 listener.onLocationInfo(items);
             }
+            case "Bounced" -> listener.onBounced(packet);
             case "SetReply" -> listener.onDataStorage(packet.getString("key", ""), packet.get("value"), packet);
             case "Retrieved" -> {
                 Jval keys = packet.get("keys");
