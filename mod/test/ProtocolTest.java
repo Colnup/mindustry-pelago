@@ -22,6 +22,7 @@ public class ProtocolTest{
     static final List<String> messages = new ArrayList<>();
     static String refused;
     static final List<Jval> storage = new ArrayList<>();
+    static final List<Jval> bounced = new ArrayList<>();
 
     public static void main(String[] args) throws Exception{
         String address = args[0], slot = args[1];
@@ -34,6 +35,7 @@ public class ProtocolTest{
             public void onItems(int index, List<NetItem> list){ System.out.println("items index=" + index + " count=" + list.size()); items.addAll(list); }
             public void onCheckedLocations(LongSeq checked){ for(int i = 0; i < checked.size; i++) roomChecked.add(checked.get(i)); }
             public void onMessage(String markup, boolean concerns){ messages.add(markup); System.out.println("msg: " + markup); }
+            public void onBounced(Jval packet){ bounced.add(packet); System.out.println("bounced: " + packet.toString(Jval.Jformat.plain)); }
             public void onDataStorage(String key, Jval value, Jval packet){ storage.add(packet); System.out.println("storage: " + key + " = " + value + " (" + packet.getString("cmd", "") + ")"); }
         }, mainThread::add);
 
@@ -101,7 +103,22 @@ public class ProtocolTest{
             expect(reply.get("value").asDouble() == 0 && gained >= 750000, "withdraw clamped at 0, gained " + gained);
         }
 
-        // 7. goal
+        // 7. options in slot data, and Death Link: a bounce with the DeathLink tag comes back to us
+        for(String option : new String[]{"goal_type", "progressive", "sectors_as_locations", "death_link_mode", "seed"}){
+            expect(slotData.has(option), option + " in slot data");
+        }
+        client.setTags(arc.struct.Seq.with("DeathLink"));
+        pump(() -> false, 500);
+        Jval death = Jval.newObject();
+        death.put("time", 12345.5);
+        death.put("source", slot);
+        death.put("cause", "protocol test");
+        client.bounce(arc.struct.Seq.with("DeathLink"), death);
+        pump(() -> !bounced.isEmpty(), 10000);
+        expect(!bounced.isEmpty() && bounced.get(0).get("data").getString("cause", "").equals("protocol test"), "Death Link bounce received");
+        client.setTags(new arc.struct.Seq<>());
+
+        // 8. goal
         client.sendGoal();
         String statusKey = "_read_client_status_0_" + client.slot();
         pump(() -> false, 1000);

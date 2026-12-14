@@ -57,7 +57,11 @@ public class ApTrees{
         return out;
     }
 
-    public void setCostPercent(int percent){
+    public void setSectorChecks(boolean on){
+        for(ApTree tree : all) tree.setSectorChecks(on);
+    }
+
+    public void setCostPercent(float percent){
         for(ApTree tree : all) tree.setCostPercent(percent);
     }
 

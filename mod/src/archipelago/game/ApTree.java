@@ -28,7 +28,9 @@ public class ApTree{
     private final ObjectMap<TechNode, ItemStack[]> baseCosts = new ObjectMap<>();
     /** AP-controlled sector presets and their vanilla objectives. */
     private final ObjectMap<SectorPreset, Seq<Objective>> presetObjectives = new ObjectMap<>();
-    private boolean active;
+    /** The "capture this sector" objective of each sector check. */
+    private final ObjectMap<TechNode, Objective> captureObjectives = new ObjectMap<>();
+    private boolean active, sectorChecks = true;
 
     /** Must run during content loading. Throws if the game's tree does not match the data file. */
     public ApTree(GameData data, Planet planet){
@@ -71,7 +73,9 @@ public class ApTree{
             }
             copy.objectives.addAll(original.objectives);
             if(original.content instanceof SectorPreset preset){
-                copy.objectives.add(new SectorComplete(preset));
+                SectorComplete capture = new SectorComplete(preset);
+                copy.objectives.add(capture);
+                captureObjectives.put(copy, capture);
             }
             copies.put(original, copy);
             nodes.add(copy);
@@ -109,11 +113,7 @@ public class ApTree{
         if(index >= 0) TechTree.roots.set(index, root);
         else TechTree.roots.insert(0, root);
         planet.techTree = root;
-        for(var entry : presetObjectives){
-            SectorPreset preset = entry.key;
-            preset.techNode.objectives.clear();
-            preset.techNode.objectives.add(new ArchipelagoItemObjective(preset));
-        }
+        applySectorObjectives();
         if(Vars.ui != null && Vars.ui.research != null && Vars.ui.research.lastNode == vanillaRoot) Vars.ui.research.switchTree(root);
     }
 
@@ -132,8 +132,40 @@ public class ApTree{
         if(Vars.ui != null && Vars.ui.research != null && Vars.ui.research.lastNode == root) Vars.ui.research.switchTree(vanillaRoot);
     }
 
+    /** Sector presets of this planet's tree. */
+    public Seq<SectorPreset> sectorPresets(){
+        Seq<SectorPreset> out = new Seq<>();
+        for(TechNode node : vanillaNodes) if(node.content instanceof SectorPreset preset) out.add(preset);
+        return out;
+    }
+
+    /**
+     * on: sectors are items and their checks need the sector captured (the default).
+     * off: sectors are unlocked by researching their entry, as in the normal game.
+     */
+    public void setSectorChecks(boolean on){
+        sectorChecks = on;
+        for(var entry : captureObjectives){
+            entry.key.objectives.remove(entry.value, true);
+            if(on) entry.key.objectives.add(entry.value);
+        }
+        if(active) applySectorObjectives();
+    }
+
+    private void applySectorObjectives(){
+        for(var entry : presetObjectives){
+            SectorPreset preset = entry.key;
+            if(sectorChecks){
+                preset.techNode.objectives.clear();
+                preset.techNode.objectives.add(new ArchipelagoItemObjective(preset));
+            }else{
+                preset.techNode.objectives.set(entry.value);
+            }
+        }
+    }
+
     /** Scale every check's research cost; amounts never drop below 1 so nothing becomes free. */
-    public void setCostPercent(int percent){
+    public void setCostPercent(float percent){
         for(TechNode node : nodes){
             ItemStack[] base = baseCosts.get(node);
             if(base == null || base.length == 0) continue;

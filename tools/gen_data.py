@@ -17,7 +17,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-DATA_VERSION = 2
+DATA_VERSION = 3
 ITEM_ID_BASE = 0x6D696E0000       # "min" followed by 16 bits
 LOCATION_ID_BASE = 0x6D696E0000
 
@@ -56,6 +56,40 @@ EREKIR_FILLER = [
     ("oxide", 200, 4),
     ("carbide", 100, 2),
     ("surge-alloy", 150, 1),
+]
+
+# Progressive items: each copy unlocks the next tier. (name, planet, option that turns it on or None for always, tiers)
+# The tier blocks and units stop being items of their own while their progressive item is in use.
+PROGRESSIVE = [
+    ("Progressive Ground Units", "serpulo", None, ["dagger", "mace", "fortress", "scepter", "reign"]),
+    ("Progressive Support Mechs", "serpulo", None, ["nova", "pulsar", "quasar", "vela", "corvus"]),
+    ("Progressive Insectoids", "serpulo", None, ["crawler", "atrax", "spiroct", "arkyid", "toxopid"]),
+    ("Progressive Air Units", "serpulo", None, ["flare", "horizon", "zenith", "antumbra", "eclipse"]),
+    ("Progressive Support Air Units", "serpulo", None, ["mono", "poly", "mega", "quad", "oct"]),
+    ("Progressive Naval Units", "serpulo", None, ["risso", "minke", "bryde", "sei", "omura"]),
+    ("Progressive Support Naval Units", "serpulo", None, ["retusa", "oxynoe", "cyerce", "aegires", "navanax"]),
+    ("Progressive Reconstructors", "serpulo", None,
+     ["additive-reconstructor", "multiplicative-reconstructor", "exponential-reconstructor", "tetrative-reconstructor"]),
+    ("Progressive Drills", "serpulo", "progressive_drills", ["pneumatic-drill", "laser-drill", "blast-drill"]),
+    ("Progressive Generators", "serpulo", "progressive_generators",
+     ["combustion-generator", "steam-generator", "thermal-generator", "differential-generator", "thorium-reactor",
+      "impact-reactor", "rtg-generator"]),
+    ("Progressive Pumps", "serpulo", "progressive_pumps", ["mechanical-pump", "rotary-pump", "impulse-pump"]),
+    ("Progressive Tanks", "erekir", None, ["locus", "precept", "vanquish", "conquer"]),
+    ("Progressive Ships", "erekir", None, ["elude", "avert", "obviate", "quell", "disrupt"]),
+    ("Progressive Mechs", "erekir", None, ["merui", "cleroi", "anthicus", "tecta", "collaris"]),
+    ("Progressive Drills (Erekir)", "erekir", "progressive_drills", ["impact-drill", "large-plasma-bore", "eruption-drill"]),
+    ("Progressive Generators (Erekir)", "erekir", "progressive_generators",
+     ["chemical-combustion-chamber", "pyrolysis-generator", "flux-reactor", "neoplasia-reactor"]),
+]
+
+# Items that do something in game instead of unlocking content. (name, effect, classification, planets)
+EFFECTS = [
+    ("Nothing", "nothing", "filler", ["serpulo", "erekir"]),
+    ("Construction Speed Buff", "construction_speed", "useful", ["serpulo", "erekir"]),
+    ("Research Discount Buff", "research_discount", "useful", ["serpulo", "erekir"]),
+    ("Factory Malfunction Trap", "factory_malfunction", "trap", ["serpulo", "erekir"]),
+    ("Launch Wave Trap", "launch_wave", "trap", ["serpulo"]),
 ]
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -161,6 +195,25 @@ def main():
     add_content_items("erekir")
     add_filler(EREKIR_FILLER, lambda content: ["erekir"])
     add_locations("erekir")
+
+    # data version 3: progressive and effect items, after everything above so those ids never move
+    for name, planet, option, tiers in PROGRESSIVE:
+        keys = [t if planet == "serpulo" else f"{planet}:{t}" for t in tiers]
+        for key in keys:
+            if key not in by_key or by_key[key]["type"] not in ("block", "unit"):
+                sys.exit(f"{name}: {key} is not a block or unit of the {planet} tree")
+        starts = STARTING_CONTENT[planet]
+        if any(t in starts for t in tiers):
+            sys.exit(f"{name} contains a starting block")
+        add_item(name, "progressive", "", planet=planet, option=option, tiers=keys)
+    tier_owner = {}
+    for item in items:
+        for key in item.get("tiers", []):
+            if key in tier_owner:
+                sys.exit(f"{key} is in two progressive items")
+            tier_owner[key] = item["name"]
+    for name, effect, classification, planets in EFFECTS:
+        add_item(name, "effect", effect, classification=classification, planets=planets)
 
     # tutorial objectives of the preset maps: their content must be in the same planet's tree
     sector_planet = {n["name"]: n["planet"] for n in nodes if n["type"] == "sector"}

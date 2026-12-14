@@ -16,10 +16,17 @@ public class GameData{
 
     public static class Item{
         public long id;
+        /** kind: block, unit, sector, progressive, filler (resource shipment) or effect (buffs, traps, nothing). */
         public String name, kind, content;
         public int amount;
-        /** Unlock items: the planet whose campaign they belong to. Shipments: null. */
+        /** Unlock and progressive items: the planet whose campaign they belong to. Shipments and effects: null. */
         public String planet;
+        /** Progressive items: node keys of the tiers, in order. */
+        public final Seq<String> tiers = new Seq<>();
+
+        public boolean unlock(){
+            return kind.equals("block") || kind.equals("unit") || kind.equals("sector");
+        }
     }
 
     public final int dataVersion;
@@ -27,7 +34,10 @@ public class GameData{
     public final Seq<Node> nodes = new Seq<>();
     public final ObjectMap<String, Node> nodeByName = new ObjectMap<>();
     public final LongMap<Item> items = new LongMap<>();
+    /** Block, unit and sector items. */
     public final Seq<Item> unlockItems = new Seq<>();
+    public final Seq<Item> progressiveItems = new Seq<>();
+    public final ObjectMap<String, Item> itemByName = new ObjectMap<>();
     public final ObjectMap<String, Seq<String>> startingContent = new ObjectMap<>();
 
     public GameData(Jval root){
@@ -54,8 +64,12 @@ public class GameData{
             item.content = i.getString("content", "");
             item.amount = i.getInt("amount", 0);
             item.planet = i.getString("planet", null);
+            Jval tiers = i.get("tiers");
+            if(tiers != null && tiers.isArray()) for(Jval t : tiers.asArray()) item.tiers.add(t.asString());
             items.put(item.id, item);
-            if(!item.kind.equals("filler")) unlockItems.add(item);
+            itemByName.put(item.name, item);
+            if(item.unlock()) unlockItems.add(item);
+            if(item.kind.equals("progressive")) progressiveItems.add(item);
         }
         for(var entry : root.get("starting_content").asObject()){
             Seq<String> list = new Seq<>();

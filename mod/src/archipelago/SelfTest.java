@@ -56,11 +56,18 @@ class SelfTest{
                             expect(failures, TechTree.all.contains(t.vanillaNodes.first(), true) != in, t.planet.name + " vanilla nodes swapped");
                         }
                         int mismatches = 0;
+                        ObjectSet<UnlockableContent> owned = game.ownedContent();
                         for(GameData.Item item : game.data.unlockItems){
                             if(!game.campaign().contains(item.planet)) continue;
+                            if(item.kind.equals("sector") && !game.sectorItems()) continue;
                             UnlockableContent content = item.kind.equals("block") ? Vars().block(item.content) :
                                 item.kind.equals("unit") ? Vars().unit(item.content) : Vars().sector(item.content);
-                            if(content.unlocked() != game.receivedIds.contains(item.id)){
+                            //progressive items unlock their tiers; Erekir factories also wait for one of their units
+                            boolean expected = owned.contains(content);
+                            if(expected && content instanceof mindustry.world.Block block && game.tweaks.gateUnits(block) != null){
+                                expected = game.tweaks.gateUnits(block).contains(u -> !u.locked());
+                            }
+                            if(content.unlocked() != expected){
                                 mismatches++;
                                 report.append("mismatch: ").append(item.name).append(" unlocked=").append(content.unlocked()).append('\n');
                             }
@@ -83,10 +90,30 @@ class SelfTest{
                         for(CheckContent check : game.tree.activeChecks()){
                             if(check.techNode.requirements.length == 0 || check.original.techNode == null || check.original.techNode.requirements.length == 0) continue;
                             int base = check.original.techNode.requirements[0].amount;
-                            expect(failures, check.techNode.requirements[0].amount == Math.max(1, Math.round(base * game.costPercent() / 100f)), "cost percent applied to " + check.name);
+                            float percent = game.costPercent() * (100 - game.effects.discount()) / 100f;
+                            expect(failures, check.techNode.requirements[0].amount == Math.max(1, Math.round(base * percent / 100f)), "cost percent and discount applied to " + check.name);
                             break;
                         }
-                        target[0] = game.tree.activeChecks().find(c -> c.locked() && c.techNode.requirements.length > 0);
+                        //options of the multiworld
+                        report.append("options:\n");
+                        for(String line : game.optionsSummary()) report.append("  ").append(Strings.stripColors(line)).append('\n');
+                        if(game.option("disable_invasions")){
+                            for(String planet : game.campaign()) expect(failures, !Vars().planet(planet).campaignRules.sectorInvasion, planet + " invasions off");
+                        }
+                        if(game.option("randomize_core_units_weapon")){
+                            expect(failures, game.coreUnits.picks.size == 3 * game.campaign().size, "core units randomized: " + game.coreUnits.picks);
+                        }
+                        if(game.option("faster_conveyor") && game.campaign().contains("serpulo")){
+                            expect(failures, ((mindustry.world.blocks.distribution.Conveyor)Blocks.conveyor).speed > 0.05f, "conveyors faster");
+                        }
+                        expect(failures, game.deathLink.enabled() == game.option("death_link"), "death link follows the option");
+                        if(!game.activeProgressive().isEmpty()){
+                            expect(failures, game.missingUnlocks().contains(i -> i.kind.equals("progressive")) || game.activeProgressive().allMatch(n -> {
+                                GameData.Item item = game.data.itemByName.get(n);
+                                return game.receivedCount(item.id) >= item.tiers.size;
+                            }), "progressive items can be hinted");
+                        }
+                        target[0] = game.tree.activeChecks().find(c -> c.locked() && c.techNode.requirements.length > 0 && game.sendable(c));
                         expect(failures, EnergyLink.bridge.unlocked() == game.energyLink.enabled() && EnergyLink.erekirBridge.unlocked() == game.energyLink.enabled(), "energy link bridge availability");
                         ArchipelagoMod.dialog.show();
                         ArchipelagoMod.dialog.hide();

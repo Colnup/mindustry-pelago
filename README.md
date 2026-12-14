@@ -9,13 +9,16 @@ It has two parts:
 
 ## Author's note
 
-This mod is primarly made using AI.
+This mod exists because i cannot be bothered to install a separate mindustry install when i want to play Archipelago. A simple steam install + mod is easier imo.
 
-> But I don't like AI!
+> [!IMPORTANT] THIS MOD'S FEATURE ARE MOSLY REPRODUCED FROM ACTUAL HUMAN WORK HERE: https://github.com/JohnMahglass/Mindustry-Archipelago-Randomizer
 
-You do you. I also dislike fully generated AI arts (images, music,...). But to make a mod to play with my friends, I have no remorse.
+You might guess from the line above, this whole repo was made using AI. This is a shameless reproduction and you should trust the original author's a lot more than me.
+I do not want to spark drama with the AP community. This is for my friends and my personal use. I made it public in case anyone values how it's done (for reference for another clanker?). 
 
-If you have any complaint, bug or else, feel free to open a github issue. I might have my clanker go at it again (if I'm still subscribed).
+This could have been private but i might as well put it out there for anyone who wants to use it.
+
+TLDR: I'm stealing someone else's code and putting it through AI because i'm lazy. I'm a bad guy don't trust me.
 
 
 ## How it plays
@@ -31,9 +34,13 @@ If you have any complaint, bug or else, feel free to open a github issue. I migh
   are playing, on a planet that uses that resource.
 - **Goal:** capture the `goal` sector (Serpulo, default Nuclear Production Complex) and/or the `erekir_goal` sector
   (default Stronghold).
-- **Options:** `campaign`, `goal`, `erekir_goal`, `research_cost_percent` (10-200), `energy_link`, and
-  `reveal_items_in_tree` (on by default: entries show the item they send, with the Archipelago logo for other
-  players' items).
+- **Options:** `campaign`, `goal_type` (goal sector, resources or conquest), `goal`, `erekir_goal`,
+  `amount_of_resources_required`, `research_cost_percent` (10-200), `sectors_as_locations`, `resources_as_locations`,
+  progressive drills/generators/pumps (unit lines are always progressive), `logistic_distribution`,
+  `make_early_roadblocks_local`, `military_level_tracking`, `tutorial_skip`, `disable_invasions`, faster
+  production/units/conveyors, buffs and traps, Death Link (unit, core, core russian roulette),
+  `randomize_core_units_weapon`, `energy_link`, and `reveal_items_in_tree` (on by default: entries show the item they
+  send, with the Archipelago logo for other players' items). See `apworld/mindustry/docs/en_Mindustry.md`.
 - **Energy Link:** an Energy Link Bridge block for each planet shares power with the team's `EnergyLink{team}` pool
   (1 power unit = 1 kJ, 25% lost when depositing). Each power grid is balanced on its own, its bridges evenly. The pool is shown on the HUD and on the bridges.
 
@@ -66,10 +73,10 @@ With [just](https://github.com/casey/just), the Steam copy of Mindustry and Arch
 just play           # build, install the apworld, generate from testing/players, host on localhost:38281,
                     # launch Mindustry connected as that slot; the server stops when the game closes
 just play erekir    # same with testing/players-erekir (also: just play both)
-just reset          # forget the test game's data folder (testing/data)
+just reset          # forget the test game's data folder (testing/run/saves)
 ```
 
-The game runs from the Steam install with its own data folder (`testing/data`), never your normal saves. A
+The game runs from the Steam install with its own data folder (`testing/run/saves`), never your normal saves. A
 `steam_appid.txt` in `testing/run` keeps the Steam build from restarting itself through Steam (which would use the
 normal saves folder). Steam can be running or not. Other recipes: `just build`, `just generate`, `just serve`,
 `just launch [slot]`, `just data`, `just sprites`, `just test <archipelago-source>`. Override paths with

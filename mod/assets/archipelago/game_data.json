@@ -1,5 +1,5 @@
 {
- "data_version": 2,
+ "data_version": 3,
  "game_build": "160.8",
  "starting_content": {
   "serpulo": [
@@ -2839,6 +2839,293 @@
    "weight": 1,
    "planets": [
     "erekir"
+   ]
+  },
+  {
+   "id": 469920252251,
+   "name": "Progressive Ground Units",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "dagger",
+    "mace",
+    "fortress",
+    "scepter",
+    "reign"
+   ]
+  },
+  {
+   "id": 469920252252,
+   "name": "Progressive Support Mechs",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "nova",
+    "pulsar",
+    "quasar",
+    "vela",
+    "corvus"
+   ]
+  },
+  {
+   "id": 469920252253,
+   "name": "Progressive Insectoids",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "crawler",
+    "atrax",
+    "spiroct",
+    "arkyid",
+    "toxopid"
+   ]
+  },
+  {
+   "id": 469920252254,
+   "name": "Progressive Air Units",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "flare",
+    "horizon",
+    "zenith",
+    "antumbra",
+    "eclipse"
+   ]
+  },
+  {
+   "id": 469920252255,
+   "name": "Progressive Support Air Units",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "mono",
+    "poly",
+    "mega",
+    "quad",
+    "oct"
+   ]
+  },
+  {
+   "id": 469920252256,
+   "name": "Progressive Naval Units",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "risso",
+    "minke",
+    "bryde",
+    "sei",
+    "omura"
+   ]
+  },
+  {
+   "id": 469920252257,
+   "name": "Progressive Support Naval Units",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "retusa",
+    "oxynoe",
+    "cyerce",
+    "aegires",
+    "navanax"
+   ]
+  },
+  {
+   "id": 469920252258,
+   "name": "Progressive Reconstructors",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": null,
+   "tiers": [
+    "additive-reconstructor",
+    "multiplicative-reconstructor",
+    "exponential-reconstructor",
+    "tetrative-reconstructor"
+   ]
+  },
+  {
+   "id": 469920252259,
+   "name": "Progressive Drills",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": "progressive_drills",
+   "tiers": [
+    "pneumatic-drill",
+    "laser-drill",
+    "blast-drill"
+   ]
+  },
+  {
+   "id": 469920252260,
+   "name": "Progressive Generators",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": "progressive_generators",
+   "tiers": [
+    "combustion-generator",
+    "steam-generator",
+    "thermal-generator",
+    "differential-generator",
+    "thorium-reactor",
+    "impact-reactor",
+    "rtg-generator"
+   ]
+  },
+  {
+   "id": 469920252261,
+   "name": "Progressive Pumps",
+   "kind": "progressive",
+   "content": "",
+   "planet": "serpulo",
+   "option": "progressive_pumps",
+   "tiers": [
+    "mechanical-pump",
+    "rotary-pump",
+    "impulse-pump"
+   ]
+  },
+  {
+   "id": 469920252262,
+   "name": "Progressive Tanks",
+   "kind": "progressive",
+   "content": "",
+   "planet": "erekir",
+   "option": null,
+   "tiers": [
+    "erekir:locus",
+    "erekir:precept",
+    "erekir:vanquish",
+    "erekir:conquer"
+   ]
+  },
+  {
+   "id": 469920252263,
+   "name": "Progressive Ships",
+   "kind": "progressive",
+   "content": "",
+   "planet": "erekir",
+   "option": null,
+   "tiers": [
+    "erekir:elude",
+    "erekir:avert",
+    "erekir:obviate",
+    "erekir:quell",
+    "erekir:disrupt"
+   ]
+  },
+  {
+   "id": 469920252264,
+   "name": "Progressive Mechs",
+   "kind": "progressive",
+   "content": "",
+   "planet": "erekir",
+   "option": null,
+   "tiers": [
+    "erekir:merui",
+    "erekir:cleroi",
+    "erekir:anthicus",
+    "erekir:tecta",
+    "erekir:collaris"
+   ]
+  },
+  {
+   "id": 469920252265,
+   "name": "Progressive Drills (Erekir)",
+   "kind": "progressive",
+   "content": "",
+   "planet": "erekir",
+   "option": "progressive_drills",
+   "tiers": [
+    "erekir:impact-drill",
+    "erekir:large-plasma-bore",
+    "erekir:eruption-drill"
+   ]
+  },
+  {
+   "id": 469920252266,
+   "name": "Progressive Generators (Erekir)",
+   "kind": "progressive",
+   "content": "",
+   "planet": "erekir",
+   "option": "progressive_generators",
+   "tiers": [
+    "erekir:chemical-combustion-chamber",
+    "erekir:pyrolysis-generator",
+    "erekir:flux-reactor",
+    "erekir:neoplasia-reactor"
+   ]
+  },
+  {
+   "id": 469920252267,
+   "name": "Nothing",
+   "kind": "effect",
+   "content": "nothing",
+   "classification": "filler",
+   "planets": [
+    "serpulo",
+    "erekir"
+   ]
+  },
+  {
+   "id": 469920252268,
+   "name": "Construction Speed Buff",
+   "kind": "effect",
+   "content": "construction_speed",
+   "classification": "useful",
+   "planets": [
+    "serpulo",
+    "erekir"
+   ]
+  },
+  {
+   "id": 469920252269,
+   "name": "Research Discount Buff",
+   "kind": "effect",
+   "content": "research_discount",
+   "classification": "useful",
+   "planets": [
+    "serpulo",
+    "erekir"
+   ]
+  },
+  {
+   "id": 469920252270,
+   "name": "Factory Malfunction Trap",
+   "kind": "effect",
+   "content": "factory_malfunction",
+   "classification": "trap",
+   "planets": [
+    "serpulo",
+    "erekir"
+   ]
+  },
+  {
+   "id": 469920252271,
+   "name": "Launch Wave Trap",
+   "kind": "effect",
+   "content": "launch_wave",
+   "classification": "trap",
+   "planets": [
+    "serpulo"
    ]
   }
  ],

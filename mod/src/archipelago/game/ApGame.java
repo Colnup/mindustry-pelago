@@ -36,15 +36,28 @@ public class ApGame implements ApClient.Listener{
         keyCost = "archipelago-cost-percent",
         keyUuid = "archipelago-uuid",
         keyReveal = "archipelago-reveal",
-        keyScouts = "archipelago-scouts";
+        keyScouts = "archipelago-scouts",
+        keySlotData = "archipelago-slot-data",
+        keyReceivedCounts = "archipelago-received-counts",
+        keyFreeLaunch = "archipelago-free-launch-used-";
 
     public final GameData data;
     public final ApTrees tree;
     public final ApClient client;
     public final EnergyLink energyLink;
+    public final Tweaks tweaks;
+    public final Effects effects;
+    public final DeathLink deathLink;
+    public final CoreUnits coreUnits;
+    /** Client settings for messages: hide player chat, and only show item messages that involve this slot. */
+    public static final String keyHideChat = "archipelago-chat-hide", keyOwnItemsOnly = "archipelago-chat-own-items";
     public final Seq<String> log = new Seq<>();
     /** Called on the main thread after anything shown in the dialog changes. */
     public Runnable onChange = () -> {};
+    /** Called for every newly received effect item (buffs, traps, nothing). */
+    public arc.func.Cons<GameData.Item> onEffect = item -> {};
+    /** Called on the main thread after a batch of received items has been applied. */
+    public Runnable onItemsApplied = () -> {};
     /** Asks the player to confirm starting a new multiworld in this data folder; must call back with the answer. */
     public NewSeedPrompt newSeedPrompt = (seed, hasCampaign, answer) -> answer.get(true);
 
@@ -54,8 +67,13 @@ public class ApGame implements ApClient.Listener{
     private final LongMap<UnlockableContent> unlockContent = new LongMap<>();
     /** Tree resources of each planet, whose unlock flags are reset for a new multiworld. */
     private final ObjectMap<String, Seq<UnlockableContent>> treeResources = new ObjectMap<>();
-    /** Planet of each unlock item. */
+    /** Planet of each unlock and progressive item. */
     private final LongMap<String> itemPlanet = new LongMap<>();
+    /** Tiers of each progressive item, in order. */
+    private final LongMap<Seq<UnlockableContent>> progressiveTiers = new LongMap<>();
+    /** Copies of each item received in the current session (after the full list arrived). */
+    private final Map<Long, Integer> receivedCounts = new HashMap<>();
+    private Jval slotData;
 
     /** True between an accepted login and the next disconnect; items are only applied while ready. */
     private boolean ready;
@@ -88,6 +106,17 @@ public class ApGame implements ApClient.Listener{
             unlockContent.put(item.id, content);
             itemPlanet.put(item.id, item.planet);
         }
+        for(GameData.Item item : data.progressiveItems){
+            Seq<UnlockableContent> tiers = new Seq<>();
+            for(String key : item.tiers){
+                GameData.Node node = data.nodeByName.get(key);
+                UnlockableContent content = node == null ? null : node.type.equals("unit") ? Vars.content.unit(node.name) : Vars.content.block(node.name);
+                if(content == null) throw new IllegalStateException("Unknown tier " + key + " of " + item.name);
+                tiers.add(content);
+            }
+            progressiveTiers.put(item.id, tiers);
+            itemPlanet.put(item.id, item.planet);
+        }
         for(GameData.Node node : data.nodes){
             UnlockableContent content = node.type.equals("item") ? Vars.content.item(node.name) :
                 node.type.equals("liquid") ? Vars.content.liquid(node.name) : null;
@@ -95,9 +124,16 @@ public class ApGame implements ApClient.Listener{
         }
 
         if(!Core.settings.has(keyUuid)) Core.settings.put(keyUuid, UUID.randomUUID().toString());
+        tweaks = new Tweaks(this);
+        effects = new Effects(this);
+        deathLink = new DeathLink(this);
+        coreUnits = new CoreUnits(this);
 
         Events.on(UnlockEvent.class, e -> {
             if(e.content instanceof CheckContent check && check.location >= 0 && tree.activeChecks().contains(check, true)){
+                //without sector items, researching a sector's entry unlocks the sector, as in the normal game
+                if(check.original instanceof SectorPreset preset && !sectorItems()) preset.unlock();
+                if(!sendable(check)) return;
                 LongSeq one = new LongSeq();
                 one.add(check.location);
                 client.sendLocations(one);
@@ -113,14 +149,96 @@ public class ApGame implements ApClient.Listener{
             if(shipmentTimer >= 120f){
                 shipmentTimer = 0f;
                 deliverShipments();
+                if(goalType().equals("resources")) checkGoal();
             }
         });
     }
 
     /** Called once after content and UI are loaded. */
     public void start(){
-        tree.setCostPercent(Core.settings.getInt(keyCost, 100));
-        if(apMode()) tree.activate(campaign());
+        applyCost();
+        if(apMode()){
+            tree.setSectorChecks(sectorItems());
+            tree.activate(campaign());
+        }
+        applyOptions();
+    }
+
+    /** Apply every option of the multiworld to the game (or undo them outside Archipelago mode). */
+    public void applyOptions(){
+        tweaks.apply();
+        effects.apply();
+        coreUnits.apply();
+        deathLink.updateTags();
+    }
+
+    /** Research cost: the multiworld's cost percentage, minus the research discount buffs. */
+    public void applyCost(){
+        tree.setCostPercent(costPercent() * (100 - effects.discount()) / 100f);
+    }
+
+    /** Content this multiworld has given us so far (unlock items and progressive tiers), as last synced. */
+    public ObjectSet<UnlockableContent> ownedContent(){
+        ObjectSet<UnlockableContent> owned = new ObjectSet<>();
+        Jval counts = Jval.read(Core.settings.getString(keyReceivedCounts, "{}"));
+        for(var entry : counts.asObject()){
+            long id = Long.parseLong(entry.key);
+            int copies = entry.value.asInt();
+            UnlockableContent content = unlockContent.get(id);
+            if(content != null && inCampaign(id)) owned.add(content);
+            Seq<UnlockableContent> tiers = progressiveTiers.get(id);
+            if(tiers != null && inCampaign(id)) for(int i = 0; i < Math.min(copies, tiers.size); i++) owned.add(tiers.get(i));
+        }
+        return owned;
+    }
+
+    /** Unlock a received block or unit; returns whether it was newly unlocked. */
+    private boolean unlockReceived(UnlockableContent content, boolean bulk){
+        if(!content.locked()) return false;
+        if(content instanceof mindustry.world.Block block){
+            Seq<UnitType> units = tweaks.gateUnits(block);
+            if(units != null && !units.contains(u -> !u.locked())) return false; //waits for its unit (Tweaks.refreshGates)
+        }
+        if(bulk) content.quietUnlock();
+        else content.unlock();
+        return true;
+    }
+
+    /** Slot data of the current multiworld, kept so that options apply while offline too. */
+    public Jval slot(){
+        if(slotData == null) slotData = Jval.read(Core.settings.getString(keySlotData, "{}"));
+        return slotData;
+    }
+
+    public boolean option(String key){
+        return apMode() && slot().getBool(key, false);
+    }
+
+    /** Sectors are items and captures are checks (otherwise sectors unlock as in the normal game). */
+    public boolean sectorItems(){
+        return !apMode() || slot().getBool("sectors_as_locations", true);
+    }
+
+    /** Whether researching this check is a location of the multiworld (sector and resource checks can be off). */
+    public boolean sendable(CheckContent check){
+        if(check.location < 0) return false;
+        if(check.original instanceof SectorPreset) return slot().getBool("sectors_as_locations", true);
+        if(check.original instanceof Item || check.original instanceof Liquid) return slot().getBool("resources_as_locations", true);
+        return true;
+    }
+
+    /** Active progressive items of this multiworld, by name. */
+    public Seq<String> activeProgressive(){
+        Seq<String> out = new Seq<>();
+        Jval list = slot().get("progressive");
+        if(list != null && list.isArray()) for(Jval name : list.asArray()) out.add(name.asString());
+        return out;
+    }
+
+    /** How many copies of this item have been received (all sessions, as last synced). */
+    public int receivedCount(long id){
+        Jval counts = Jval.read(Core.settings.getString(keyReceivedCounts, "{}"));
+        return counts.getInt(String.valueOf(id), 0);
     }
 
     /** Planets of the current multiworld's campaign. */
@@ -136,17 +254,29 @@ public class ApGame implements ApClient.Listener{
     /** Unlock items of this multiworld's planets that have not been received yet, by name (for hints). */
     public Seq<GameData.Item> missingUnlocks(){
         Seq<GameData.Item> out = new Seq<>();
+        ObjectSet<String> tierKeys = new ObjectSet<>();
+        for(String name : activeProgressive()){
+            GameData.Item item = data.itemByName.get(name);
+            if(item == null || !inCampaign(item.id)) continue;
+            tierKeys.addAll(item.tiers);
+            if(receivedCounts.getOrDefault(item.id, 0) < item.tiers.size) out.add(item);
+        }
         for(GameData.Item item : data.unlockItems){
+            if(item.kind.equals("sector") && !sectorItems()) continue;
+            GameData.Node node = data.nodes.find(n -> n.planet.equals(item.planet) && n.name.equals(item.content));
+            if(node != null && tierKeys.contains(node.key)) continue;
             if(inCampaign(item.id) && !receivedIds.contains(item.id)) out.add(item);
         }
         out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
         return out;
     }
 
-    /** Archipelago-controlled content of the campaign planets. */
+    /** Archipelago-controlled content of the campaign planets (sectors only while they are items). */
     private Seq<UnlockableContent> controlledContent(){
         Seq<UnlockableContent> out = new Seq<>();
-        for(var entry : unlockContent) if(inCampaign(entry.key)) out.add(entry.value);
+        for(var entry : unlockContent){
+            if(inCampaign(entry.key) && (sectorItems() || !(entry.value instanceof SectorPreset))) out.add(entry.value);
+        }
         return out;
     }
 
@@ -218,6 +348,8 @@ public class ApGame implements ApClient.Listener{
                 return;
             }
             Core.settings.put(keyCampaign, planets.toString(","));
+            Core.settings.put(keySlotData, slotData.toString(Jval.Jformat.plain));
+            this.slotData = null;
             startNewSeed(seedKey);
             begin(slotData, checked);
         });
@@ -232,6 +364,8 @@ public class ApGame implements ApClient.Listener{
     }
 
     private void begin(Jval slotData, LongSeq checked){
+        Core.settings.put(keySlotData, slotData.toString(Jval.Jformat.plain));
+        this.slotData = null;
         Core.settings.put(keyCampaign, slotCampaign(slotData).toString(","));
         Seq<String> goals = new Seq<>();
         Jval goalList = slotData.get("goals");
@@ -240,10 +374,13 @@ public class ApGame implements ApClient.Listener{
         Core.settings.put(keyGoal, goals.toString(","));
         Core.settings.put(keyCost, slotData.getInt("research_cost_percent", 100));
         Core.settings.put(keyReveal, slotData.getBool("reveal_items_in_tree", false));
-        tree.setCostPercent(Core.settings.getInt(keyCost, 100));
+        applyCost();
         enterApMode();
+        tree.setSectorChecks(sectorItems());
+        applyOptions();
         energyLink.setEnabled(slotData.getBool("energy_link", false));
         ready = true;
+        goalSent = false;
         receivedCount = 0;
         receivedIds.clear();
 
@@ -252,14 +389,16 @@ public class ApGame implements ApClient.Listener{
         markChecked(checked);
         LongSeq local = new LongSeq();
         for(CheckContent check : tree.activeChecks()){
-            if(check.unlocked()) local.add(check.location);
+            if(!check.unlocked()) continue;
+            if(sendable(check)) local.add(check.location);
+            if(check.original instanceof SectorPreset preset && !sectorItems() && preset.locked()) preset.quietUnlock();
         }
         client.sendLocations(local);
         checkGoal();
 
         if(Core.settings.getBool(keyReveal, false)){
             LongSeq all = new LongSeq();
-            for(CheckContent check : tree.activeChecks()) all.add(check.location);
+            for(CheckContent check : tree.activeChecks()) if(sendable(check)) all.add(check.location);
             client.scout(all);
         }
         applyReveal();
@@ -292,6 +431,11 @@ public class ApGame implements ApClient.Listener{
         applyReveal();
         tree.deactivate();
         Core.settings.remove(keyCampaign);
+        Core.settings.remove(keySlotData);
+        Core.settings.remove(keyReceivedCounts);
+        slotData = null;
+        tree.setSectorChecks(true);
+        applyOptions();
         addLog("[accent]Left Archipelago mode; the normal tech tree and your previous unlocks are back.");
     }
 
@@ -308,15 +452,24 @@ public class ApGame implements ApClient.Listener{
             for(UnlockableContent content : treeResources.get(planet, Seq::new)) content.clearUnlock();
         }
         for(UnlockableContent content : controlledContent()) content.clearUnlock();
+        //without sector items the sectors start locked as in a new campaign, except the first one
+        for(String planet : campaign()){
+            ApTree planetTree = tree.get(planet);
+            if(planetTree == null) continue;
+            for(SectorPreset preset : planetTree.sectorPresets()) preset.clearUnlock();
+        }
         Core.settings.put(keySeed, seedKey);
+        for(String planet : data.startingContent.keys()) Core.settings.remove(keyFreeLaunch + planet);
         Core.settings.put(keyProcessed, 0);
+        Core.settings.remove(keyReceivedCounts);
         Core.settings.remove(keyShipments);
         Core.settings.remove(keyScouts);
         addLog("[accent]Started a new Archipelago run in this data folder.");
     }
 
     private Seq<UnlockableContent> backedUpContent(){
-        Seq<UnlockableContent> all = controlledContent();
+        Seq<UnlockableContent> all = new Seq<>();
+        for(var entry : unlockContent) if(inCampaign(entry.key)) all.add(entry.value);
         for(String planet : campaign()) all.addAll(treeResources.get(planet, Seq::new));
         return all;
     }
@@ -357,6 +510,7 @@ public class ApGame implements ApClient.Listener{
             //full list: the server sends every item again after logging in
             receivedCount = 0;
             receivedIds.clear();
+            receivedCounts.clear();
         }else if(index != receivedCount){
             client.sync();
             return;
@@ -370,6 +524,7 @@ public class ApGame implements ApClient.Listener{
             NetItem netItem = items.get(i);
             int position = index + i;
             receivedIds.add(netItem.item);
+            int copies = receivedCounts.merge(netItem.item, 1, Integer::sum);
             GameData.Item item = data.items.get(netItem.item);
             if(item == null) continue;
 
@@ -378,13 +533,15 @@ public class ApGame implements ApClient.Listener{
                     queueShipment(item);
                     newShipments.add(item.name);
                 }
+            }else if(item.kind.equals("effect")){
+                if(position >= processed) onEffect.get(item);
+            }else if(item.kind.equals("progressive")){
+                Seq<UnlockableContent> tiers = progressiveTiers.get(item.id);
+                if(inCampaign(item.id) && copies <= tiers.size && unlockReceived(tiers.get(copies - 1), bulk)) newUnlocks++;
+            }else if(item.kind.equals("sector") && !sectorItems()){
+                //not an item in this multiworld
             }else if(inCampaign(item.id)){
-                UnlockableContent content = unlockContent.get(item.id);
-                if(content.locked()){
-                    newUnlocks++;
-                    if(bulk) content.quietUnlock();
-                    else content.unlock();
-                }
+                if(unlockReceived(unlockContent.get(item.id), bulk)) newUnlocks++;
             }
             if(position >= processed){
                 String from = client.playerName(netItem.player);
@@ -396,10 +553,23 @@ public class ApGame implements ApClient.Listener{
 
         if(index == 0){
             //anything not in the full list is not ours (yet) in this multiworld
-            for(var entry : unlockContent){
-                if(inCampaign(entry.key) && !receivedIds.contains(entry.key) && entry.value.unlocked()) entry.value.clearUnlock();
+            ObjectSet<UnlockableContent> owned = new ObjectSet<>();
+            for(long id : receivedIds){
+                UnlockableContent content = unlockContent.get(id);
+                if(content != null) owned.add(content);
+                Seq<UnlockableContent> tiers = progressiveTiers.get(id);
+                if(tiers != null) for(int i = 0; i < Math.min(tiers.size, receivedCounts.get(id)); i++) owned.add(tiers.get(i));
+            }
+            for(UnlockableContent content : controlledContent()){
+                if(!owned.contains(content) && content.unlocked()) content.clearUnlock();
             }
         }
+        Jval counts = Jval.newObject();
+        for(var entry : receivedCounts.entrySet()) counts.put(String.valueOf(entry.getKey()), entry.getValue());
+        Core.settings.put(keyReceivedCounts, counts.toString(Jval.Jformat.plain));
+        tweaks.refreshGates();
+        effects.apply();
+        onItemsApplied.run();
         if(receivedCount > processed) Core.settings.put(keyProcessed, receivedCount);
         if(bulk && newUnlocks > 0) toast("Archipelago: received " + newUnlocks + " unlocks");
         if(!bulk) for(String name : newShipments) toast("Archipelago: " + ApClient.escape(name));
@@ -449,8 +619,9 @@ public class ApGame implements ApClient.Listener{
                 (flags & 0b100) != 0 ? "archipelago.class.trap" : "archipelago.class.filler");
             GameData.Item own = entry.getBool("own", false) ? data.items.get(entry.getLong("item", -1)) : null;
             if(own != null){
-                UnlockableContent content = own.kind.equals("filler") ? Vars.content.item(own.content) : unlockContent.get(own.id);
-                check.reveal(own.name, content == null ? null : content.uiIcon,
+                UnlockableContent content = own.kind.equals("filler") ? Vars.content.item(own.content) :
+                    own.kind.equals("progressive") ? progressiveTiers.get(own.id).first() : unlockContent.get(own.id);
+                check.reveal(own.name, content == null ? (Core.atlas == null ? null : Core.atlas.find("archipelago-logo")) : content.uiIcon,
                     Core.bundle.format("archipelago.check.own", own.name, kind));
             }else{
                 String item = entry.getString("name", "?"), owner = entry.getString("owner", "?");
@@ -536,26 +707,142 @@ public class ApGame implements ApClient.Listener{
         return value.isEmpty() ? new Seq<>() : Seq.with(value.split(","));
     }
 
-    /** Report the goal once every goal sector is captured (on capture, and on login for captures made offline). */
-    public void checkGoal(){
+    /** The multiworld's options, one line each, for /options. */
+    public Seq<String> optionsSummary(){
+        Jval slot = slot();
+        Seq<String> out = new Seq<>();
+        out.add("[accent]Campaign:[] " + campaign().toString(", ") + "    [accent]Goal:[] " + goalName());
+        out.add("[accent]Research cost:[] " + costPercent() + "%    [accent]Sectors as locations:[] " + onOff(slot.getBool("sectors_as_locations", true)) +
+            "    [accent]Resources as locations:[] " + onOff(slot.getBool("resources_as_locations", true)));
+        Seq<String> progressive = activeProgressive();
+        out.add("[accent]Progressive:[] " + (progressive.isEmpty() ? "none" : progressive.toString(", ")));
+        out.add("[accent]Tutorial skip:[] " + onOff(option("tutorial_skip")) + "    [accent]Invasions disabled:[] " + onOff(option("disable_invasions")) +
+            "    [accent]Faster production / units / conveyors:[] " + onOff(option("faster_production")) + " / " +
+            onOff(option("faster_unit_production")) + " / " + onOff(option("faster_conveyor")));
+        out.add("[accent]Death Link:[] " + (deathLink.enabled() ? slot.getString("death_link_mode", "unit").replace('_', ' ') : "off") +
+            "    [accent]Energy Link:[] " + onOff(energyLink.enabled()));
+        if(option("randomize_core_units_weapon")){
+            for(var entry : coreUnits.picks) out.add("[accent]" + entry.key.localizedName + ":[] " + entry.value);
+        }
+        return out;
+    }
+
+    private static String onOff(boolean value){
+        return value ? "on" : "off";
+    }
+
+    // region free launch (tutorial skip)
+
+    /** Planets of the campaign whose one free launch is still unused. */
+    public Seq<Planet> freeLaunchPlanets(){
+        Seq<Planet> out = new Seq<>();
+        if(!option("tutorial_skip")) return out;
+        for(String name : campaign()){
+            Planet planet = Vars.content.planet(name);
+            if(planet != null && !Core.settings.getBool(keyFreeLaunch + name, false)) out.add(planet);
+        }
+        return out;
+    }
+
+    /** Sectors of a planet you may land on with its free launch: unlocked, preset, not yours yet. */
+    public Seq<Sector> freeLaunchTargets(Planet planet){
+        return planet.sectors.select(s -> s.preset != null && s.preset.unlocked() && !s.hasBase() &&
+            data.nodes.contains(n -> n.planet.equals(planet.name) && n.name.equals(s.preset.name)));
+    }
+
+    /** Land on a sector without launching from a captured one; once per planet. Only from the main menu. */
+    public void freeLaunch(Sector sector){
+        if(!Vars.state.isMenu() || !freeLaunchPlanets().contains(sector.planet)) return;
+        Core.settings.put(keyFreeLaunch + sector.planet.name, true);
+        addLog("[accent]Free launch to " + sector.name() + ".");
+        Vars.control.playSector(sector);
+    }
+
+    // endregion
+
+    /** goal_sector (capture the goal sectors), conquest (capture every sector) or resources. */
+    public String goalType(){
+        return apMode() ? slot().getString("goal_type", "goal_sector") : "goal_sector";
+    }
+
+    public int resourcesRequired(){
+        return slot().getInt("resources_required", 2000);
+    }
+
+    /** Whether the goal is met in this data folder. */
+    public boolean goalMet(){
+        if(goalType().equals("resources")){
+            for(String planet : campaign()){
+                Planet p = Vars.content.planet(planet);
+                if(p == null) return false;
+                ItemSeq total = planetItems(p);
+                for(Item item : goalResources(planet)) if(total.get(item) < resourcesRequired()) return false;
+            }
+            return true;
+        }
         Seq<String> goals = goals();
-        if(goals.isEmpty()) return;
+        if(goals.isEmpty()) return false;
         for(String name : goals){
             SectorPreset preset = Vars.content.sector(name);
-            if(preset == null || preset.sector == null || !preset.sector.isCaptured()) return;
+            if(preset == null || preset.sector == null || !preset.sector.isCaptured()) return false;
         }
-        if(!apMode() || client.status() != Status.connected) return;
+        return true;
+    }
+
+    /** Resources of the planet's tree, which the resources goal asks for. */
+    public Seq<Item> goalResources(String planet){
+        Seq<Item> out = new Seq<>();
+        for(GameData.Node node : data.nodes(planet)){
+            if(node.type.equals("item")){
+                Item item = Vars.content.item(node.name);
+                if(item != null) out.add(item);
+            }
+        }
+        return out;
+    }
+
+    /** Everything in the cores of the planet's sectors, as research counts it. */
+    public static ItemSeq planetItems(Planet planet){
+        ItemSeq total = new ItemSeq();
+        for(Sector sector : planet.sectors){
+            if(sector.hasBase()) total.add(sector.items());
+        }
+        return total;
+    }
+
+    /** Report the goal once it is met (on capture, on login for progress made offline, and regularly for resources). */
+    public void checkGoal(){
+        if(!apMode() || client.status() != Status.connected || goalSent || !goalMet()) return;
+        goalSent = true;
         client.sendGoal();
-        addLog("[accent]Goal complete: " + ApClient.escape(goalName()) + " captured!");
+        addLog("[accent]Goal complete: " + ApClient.escape(goalName()) + "!");
+    }
+
+    private boolean goalSent;
+
+    /** Send the goal again if it is met (Settings > Archipelago > verify victory). Returns whether it was. */
+    public boolean verifyGoal(){
+        goalSent = false;
+        boolean met = goalMet();
+        checkGoal();
+        return met;
     }
 
     public String goalName(){
+        switch(goalType()){
+            case "resources" -> {
+                return Core.bundle.format("archipelago.goal.resources", resourcesRequired());
+            }
+            case "conquest" -> {
+                return Core.bundle.get("archipelago.goal.conquest");
+            }
+        }
         Seq<String> names = new Seq<>();
         for(String name : goals()){
             SectorPreset preset = Vars.content.sector(name);
             names.add(preset == null ? "?" : preset.localizedName);
         }
-        return names.isEmpty() ? "?" : names.toString(" + ");
+        return names.isEmpty() ? "?" : Core.bundle.format("archipelago.goal.capture", names.toString(" + "));
     }
 
     // endregion
@@ -563,8 +850,20 @@ public class ApGame implements ApClient.Listener{
 
     @Override
     public void onMessage(String markup, boolean concernsUs){
+        onMessage(markup, concernsUs, "", concernsUs);
+    }
+
+    @Override
+    public void onMessage(String markup, boolean concernsUs, String type, boolean involvesUs){
+        if(type.equals("Chat") && Core.settings.getBool(keyHideChat, false)) return;
+        if((type.equals("ItemSend") || type.equals("ItemCheat")) && !involvesUs && Core.settings.getBool(keyOwnItemsOnly, false)) return;
         addLog(markup);
         if(concernsUs) toast(markup);
+    }
+
+    @Override
+    public void onBounced(Jval packet){
+        deathLink.onBounced(packet);
     }
 
     public void addLog(String line){
