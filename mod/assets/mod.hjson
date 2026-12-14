@@ -1,0 +1,9 @@
+name: "archipelago"
+displayName: "Archipelago"
+author: "mindustry-pelago contributors"
+description: "Archipelago multiworld randomizer for the Serpulo and Erekir campaigns. Every research in the tech tree becomes a check; blocks, units and sectors arrive as items from the multiworld. Connect from the Archipelago button in the main menu."
+subtitle: "Multiworld randomizer for the Serpulo and Erekir campaigns"
+version: "0.1.0"
+minGameVersion: "160"
+main: "archipelago.ArchipelagoMod"
+java: true

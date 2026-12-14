@@ -1,0 +1,13 @@
+# build output (released as GitHub release files, not committed)
+mod/build/
+dist/
+# intermediate dump; regenerate with: just data
+tools/game_dump.json
+__pycache__/
+*.pyc
+.venv/
+# local test setup (just play)
+testing/data/
+testing/run/
+testing/output/
+testing/server.log

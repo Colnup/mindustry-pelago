@@ -1,0 +1,103 @@
+# Builds the mod and the apworld, runs the tests, and on a v* tag publishes both as a GitHub release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Archipelago release the tests run against
+  ARCHIPELAGO_VERSION: "0.6.8"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check versions
+        run: python3 tools/check_versions.py ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+
+      - name: Download Mindustry
+        # the official non-Steam jar of the build the game data was extracted from
+        run: |
+          build=$(python3 -c "import json; print(json.load(open('mod/assets/archipelago/game_data.json'))['game_build'])")
+          curl -fsSL -o "$RUNNER_TEMP/Mindustry.jar" "https://github.com/Anuken/Mindustry/releases/download/v$build/Mindustry.jar"
+          echo "MINDUSTRY_JAR=$RUNNER_TEMP/Mindustry.jar" >> "$GITHUB_ENV"
+
+      - name: Build mod
+        run: |
+          mod/build.sh
+          mkdir -p dist
+          cp mod/build/archipelago-mindustry.jar dist/
+
+      - name: Build apworld
+        run: python3 tools/build_apworld.py
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ArchipelagoMW/Archipelago
+          ref: ${{ env.ARCHIPELAGO_VERSION }}
+          path: archipelago
+
+      - name: Install Archipelago
+        working-directory: archipelago
+        run: |
+          python -m pip install pytest pytest-subtests
+          python ModuleUpdate.py --yes --force --append WebHostLib/requirements.txt
+
+      - name: World tests
+        run: tools/run_ap_tests.sh "$GITHUB_WORKSPACE/archipelago"
+
+      - name: Protocol test
+        # the mod's network code against a real server, without the game
+        run: |
+          players="$RUNNER_TEMP/players"; out="$RUNNER_TEMP/out"; classes="$RUNNER_TEMP/test-classes"
+          mkdir -p "$players" "$out" "$classes"
+          cp testing/players/tester.yaml "$players/"
+          slot=$(grep -h -m1 '^name:' "$players"/*.yaml | sed 's/^name:[[:space:]]*//; s/[[:space:]]*$//')
+          (cd archipelago && python Generate.py --player_files_path "$players" --outputpath "$out")
+          (cd archipelago && python MultiServer.py --host 127.0.0.1 --port 38281 "$out"/AP_*.zip > "$RUNNER_TEMP/server.log" 2>&1 &)
+          for _ in $(seq 60); do (exec 3<>/dev/tcp/127.0.0.1/38281) 2>/dev/null && break; sleep 1; done
+          javac -cp "$MINDUSTRY_JAR:mod/build/classes" -d "$classes" mod/test/ProtocolTest.java
+          java -cp "$MINDUSTRY_JAR:mod/build/classes:$classes" ProtocolTest localhost:38281 "$slot" || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindustry-archipelago
+          path: dist/
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mindustry-archipelago
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            dist/archipelago-mindustry.jar
+            dist/mindustry.apworld

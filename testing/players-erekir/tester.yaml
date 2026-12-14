@@ -1,0 +1,9 @@
+# Solo Erekir test (just play erekir)
+name: Tester
+game: Mindustry
+Mindustry:
+  campaign: erekir
+  erekir_goal: aegis
+  research_cost_percent: 10
+  energy_link: true
+  reveal_items_in_tree: true

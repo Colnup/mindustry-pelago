@@ -1,0 +1,10 @@
+# Both planets (just play both): finish by capturing both goal sectors
+name: Tester
+game: Mindustry
+Mindustry:
+  campaign: both
+  goal: stained_mountains
+  erekir_goal: aegis
+  research_cost_percent: 10
+  energy_link: true
+  reveal_items_in_tree: true
